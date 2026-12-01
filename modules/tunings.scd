@@ -1,5 +1,5 @@
 /*
-    SCMicroSynth - Module: Tunings
+    diesisRosa - Module: Tunings
     Encapsula el catálogo de 10 afinaciones microtonales y temperamentos históricos.
     Calcula arrays de frecuencias (384 posiciones para abarcar 3 canales MIDI).
 */
@@ -8,7 +8,8 @@ var tuningModule = (
     scales: IdentityDictionary.new,
     referenceFreq: 440.0,
 
-    init: { |self|
+    setup: { |self, refFreq = 440.0|
+        self.referenceFreq = refFreq;
         self.buildAllScales;
         self;
     },
@@ -163,10 +164,10 @@ var tuningModule = (
     buildDalessandro: { |self, total = 384|
         var freqOct4 = [
             (1)*(2.pow(8)), (3*7*9*11)/(2.pow(3)), (3*11)*(2.pow(3)), (3*5*9)*(2),
-            (3.pow(2)*5*9*11)/(2.pow(4)), (7*11/9)*(2.pow(5)), (5*7)*(2.pow(3)), (9)*(2.pow(5)),
+            (7*11/9)*(2.pow(5)), (3.pow(2)*5*9*11)/(2.pow(4)), (5*7)*(2.pow(3)), (9)*(2.pow(5)),
             (3*5*7*11)/(2.pow(2)), (3*9*11)*(2.pow(0)), (7/3)*(2.pow(7)), (9*3*5*9)/(2.pow(2)),
             (7*11)*(2.pow(2)), (5*7*9)*(2.pow(0)), (5)*(2.pow(6)), (3*5*7*9*11)/(2.pow(5)),
-            (3*5*11)*(2), (3*7)*(2.pow(4)), (3*5*7*9/11)*(2.pow(2)), (1/3)*(2.pow(10)),
+            (3*5*11)*(2), (3*7)*(2.pow(4)), (1/3)*(2.pow(10)), (3*5*7*9/11)*(2.pow(2)),
             (7*9*11)/(2), (11)*(2.pow(5)), (5*9)*(2.pow(3)), (3*5*9*11)/(2.pow(2)),
             (3*7*9)*(2), (3)*(2.pow(7)), (5*7*11)*(2.pow(0)), (9*11)*(2.pow(2)),
             (3.pow(2)*5*9)*(2.pow(0)), (7*11/3)*(2.pow(4)), (3*5*7)*(2.pow(2)), (3*9)*(2.pow(4)),
@@ -197,16 +198,24 @@ var tuningModule = (
 
     // Generar todas las tablas y almacenarlas en el catálogo
     buildAllScales: { |self|
-        self.scales[\tet31] = self.build31TET;
-        self.scales[\tet41] = self.build41TET;
-        self.scales[\tet53] = self.build53TET;
-        self.scales[\tet12] = self.build12TET;
-        self.scales[\pitag53] = self.buildPitag53;
-        self.scales[\meantone31] = self.buildMeantone31;
-        self.scales[\magic41] = self.buildMagic41;
+        self.scales[\tet31] = self.build31TET(self.referenceFreq);
+        self.scales[\tet41] = self.build41TET(self.referenceFreq);
+        self.scales[\tet53] = self.build53TET(self.referenceFreq);
+        self.scales[\tet12] = self.build12TET(self.referenceFreq);
+        self.scales[\pitag53] = self.buildPitag53(self.referenceFreq);
+        self.scales[\meantone31] = self.buildMeantone31(self.referenceFreq);
+        self.scales[\magic41] = self.buildMagic41(self.referenceFreq);
         self.scales[\partch] = self.buildPartch43;
         self.scales[\dalessandro] = self.buildDalessandro;
-        self.scales[\centaur] = self.buildCentaur;
+        self.scales[\centaur] = self.buildCentaur(self.referenceFreq);
+    },
+
+    hasScale: { |self, key|
+        self.scales[key.asSymbol].notNil;
+    },
+
+    resolveKey: { |self, key|
+        if(self.hasScale(key)) { key.asSymbol } { \tet12 };
     },
 
     // Interfaz pública para obtener una escala por clave
@@ -224,4 +233,4 @@ var tuningModule = (
     }
 );
 
-tuningModule.init;
+tuningModule.setup;
