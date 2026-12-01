@@ -1,5 +1,5 @@
 /*
-    SCMicroSynth - Module: MIDI & OSC Controller
+    diesisRosa - Module: MIDI & OSC Controller
     Mapea entradas MIDI (canales 0, 1, 2) y OSC (/mnote, /allnotesoff, etc.)
     despachando limpiamente al Voice Manager.
 */
@@ -9,7 +9,7 @@ var midiOscModule = (
     oscDefs: List.new,
     midiDefs: List.new,
 
-    init: { |self, voiceMgr|
+    setup: { |self, voiceMgr|
         self.voiceManager = voiceMgr;
         self.setupOSC;
         self.setupMIDI;
@@ -20,41 +20,62 @@ var midiOscModule = (
         // Liberar listeners previos si existían
         self.cleanupOSC;
 
-        // Nota OSC (/mnote)
+        // Nota OSC (/mnote [nota, velocidad/gate])
         self.oscDefs.add(
             OSCdef(\scMicro_note, { |msg|
-                var noteNum = msg[1].asInteger;
-                var velOrGate = msg[2].asFloat;
+                if(msg.size >= 3 and: { msg[1].notNil } and: { msg[2].notNil }) {
+                    var noteNum = msg[1].asInteger;
+                    var velOrGate = msg[2].asFloat;
 
-                if(velOrGate > 0) {
-                    self.voiceManager.noteOn(noteNum, velOrGate, 0);
+                    if(velOrGate > 0) {
+                        var vel = if(velOrGate <= 1.0) {
+                            velOrGate * 127.0;
+                        } {
+                            velOrGate.clip(0.0, 127.0);
+                        };
+                        self.voiceManager.noteOn(noteNum, vel, \osc);
+                    } {
+                        self.voiceManager.noteOff(noteNum, \osc);
+                    };
                 } {
-                    self.voiceManager.noteOff(noteNum, 0);
+                    "Advertencia OSC /mnote: se esperan 2 argumentos [nota, velocidad].".warn;
                 };
             }, '/mnote')
         );
 
-        // Transposición de octava (/param/a/octave)
+        // Transposición de octava (/param/a/octave [entero])
         self.oscDefs.add(
             OSCdef(\scMicro_octave, { |msg|
-                var oct = msg[1].asInteger;
-                self.voiceManager.setOctaveShift(oct);
+                if(msg.size >= 2 and: { msg[1].notNil }) {
+                    var oct = msg[1].asInteger;
+                    self.voiceManager.setOctaveShift(oct);
+                } {
+                    "Advertencia OSC /param/a/octave: falta el argumento de octava.".warn;
+                };
             }, '/param/a/octave')
         );
 
-        // Cambio de escala microtonal vía OSC (/param/scale)
+        // Cambio de escala microtonal vía OSC (/param/scale [nombre])
         self.oscDefs.add(
             OSCdef(\scMicro_scale, { |msg|
-                var scaleKey = msg[1].asSymbol;
-                self.voiceManager.setScale(scaleKey);
+                if(msg.size >= 2 and: { msg[1].notNil }) {
+                    var scaleKey = msg[1].asSymbol;
+                    self.voiceManager.setScale(scaleKey);
+                } {
+                    "Advertencia OSC /param/scale: falta el nombre de escala.".warn;
+                };
             }, '/param/scale')
         );
 
-        // Cambio de preset FM vía OSC (/param/preset)
+        // Cambio de preset FM vía OSC (/param/preset [nombre])
         self.oscDefs.add(
             OSCdef(\scMicro_preset, { |msg|
-                var presetKey = msg[1].asSymbol;
-                self.voiceManager.setPreset(presetKey);
+                if(msg.size >= 2 and: { msg[1].notNil }) {
+                    var presetKey = msg[1].asSymbol;
+                    self.voiceManager.setPreset(presetKey);
+                } {
+                    "Advertencia OSC /param/preset: falta el nombre de preset.".warn;
+                };
             }, '/param/preset')
         );
 
@@ -77,10 +98,14 @@ var midiOscModule = (
     setupMIDI: { |self|
         self.cleanupMIDI;
 
-        // Inicializar MIDI si no está conectado
-        if(MIDIClient.initialized.not) {
-            MIDIClient.init(verbose: false);
-            MIDIIn.connectAll;
+        // Inicializar MIDI si no está conectado (protegido en entornos sin dispositivos)
+        try {
+            if(MIDIClient.initialized.not) {
+                MIDIClient.init(verbose: false);
+                MIDIIn.connectAll;
+            };
+        } { |err|
+            ("Advertencia MIDI: " ++ err.errorString).warn;
         };
 
         // NoteOn para Canales 0, 1 y 2 con offset de teclado microtonal (0, 128, 256)
@@ -92,10 +117,10 @@ var midiOscModule = (
                     { chan == 2 } { 256 }
                     { 0 };
                 self.voiceManager.noteOn(nn + offset, vel, chan);
-            })
+            }, chan: #[0, 1, 2])
         );
 
-        // NoteOff
+        // NoteOff para Canales 0, 1 y 2
         self.midiDefs.add(
             MIDIdef.noteOff(\scMicro_midiOff, { |vel, nn, chan|
                 var offset = case
@@ -104,13 +129,14 @@ var midiOscModule = (
                     { chan == 2 } { 256 }
                     { 0 };
                 self.voiceManager.noteOff(nn + offset, chan);
-            })
+            }, chan: #[0, 1, 2])
         );
 
-        // Control Change (CC 120 = All Sound Off, CC 123 = All Notes Off)
+        // Control Change (CC 64 = Sustain, CC 120 = All Sound Off, CC 123 = All Notes Off)
         self.midiDefs.add(
             MIDIdef.cc(\scMicro_midiCC, { |val, num, chan|
                 case
+                { num == 64 } { self.voiceManager.setSustain(val >= 64) }
                 { num == 123 } { self.voiceManager.panicSoft }
                 { num == 120 } { self.voiceManager.panicHard };
             })

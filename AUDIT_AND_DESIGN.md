@@ -1,4 +1,4 @@
-# AUDITORÍA DE ARQUITECTURA Y CÓDIGO: SCMicroSynth (v1.0 → v2.0 Modular)
+# AUDITORÍA DE ARQUITECTURA Y CÓDIGO: diesisRosa (v1.0 → v2.0 Modular)
 **Autor:** Auditoría Técnica & Arquitectura de Software  
 **Fecha:** Octubre 2026  
 **Objetivo:** Diagnóstico exhaustivo del script monolítico `origen/Sintetizador microtonal 18.scd` y especificación del sistema modular con banco de presets FM.
@@ -70,14 +70,19 @@ Siguiendo los principios de **módulos profundos** (*deep modules*):
 ## 4. Estructura Modular Propuesta (v2.0)
 
 ```
-SCMicroSynth/
-├── main.scd                 # Punto de entrada orquestador (Boot, init y carga de módulos)
+diesisRosa/
+├── main.scd                 # Punto de entrada orquestador (Boot, setup y carga de módulos)
 ├── modules/
-│   ├── engine.scd           # SynthDefs (\fm, \sync), Buses, Grupos y Master Limiter
+│   ├── engine.scd           # SynthDefs (\fmVoice, \syncVoice, \masterStage), Buses, Grupos y Master Limiter
+│   ├── dx7.scd              # 32 algoritmos DX7 y SynthDefs de 6 operadores
 │   ├── tunings.scd          # Catálogo completo de las 10 afinaciones microtonales
-│   ├── presets.scd          # Banco de presets FM (Bells, Basses, Leads, Drones, E.Piano)
-│   ├── voice_manager.scd    # Gestión polifónica sin fugas (Voice Allocation y Panic)
-│   └── midi_osc.scd         # Controladores MIDIIn y OSCdef limpios
-└── presets/                 # Presets persistentes (diccionarios estructurados)
-    └── default_presets.scd
+│   ├── presets.scd          # Banco de presets FM, Sync, Truax y DX7
+│   ├── voice_manager.scd    # Gestión polifónica sin fugas (Voice Allocation, Sustain y Panic)
+│   └── midi_osc.scd         # Controladores MIDIdef y OSCdef limpios
+├── presets/                 # Presets persistentes (diccionarios estructurados)
+│   ├── default_presets.scd
+│   ├── truax_presets.scd
+│   └── dx7_presets.scd
+└── tests/
+    └── run_tests.scd        # Suite automatizada en sclang
 ```

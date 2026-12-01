@@ -1,14 +1,20 @@
 /*
-    SCMicroSynth - Module: Presets
-    Administra la carga, almacenamiento e interpolación de presets de síntesis FM.
+    diesisRosa - Module: Presets
+    Administra la carga, almacenamiento e interpolación de presets de síntesis FM y DX7.
 */
+
+var moduleDir = if(thisProcess.nowExecutingPath.notNil) {
+    thisProcess.nowExecutingPath.dirname;
+} {
+    File.getcwd;
+};
 
 var presetsModule = (
     bank: IdentityDictionary.new,
-    currentPreset: nil,
+    defaultDir: moduleDir,
 
-    init: { |self, defaultPath|
-        var path = defaultPath ? (thisProcess.nowExecutingPath.dirname +/+ "../presets/default_presets.scd");
+    setup: { |self, defaultPath|
+        var path = defaultPath ? (self.defaultDir +/+ "../presets/default_presets.scd");
         if(File.exists(path)) {
             self.loadBankFromFile(path);
         };
@@ -27,11 +33,17 @@ var presetsModule = (
         };
     },
 
+    hasPreset: { |self, key|
+        self.bank[key.asSymbol].notNil;
+    },
+
     getPreset: { |self, key|
         var p = self.bank[key.asSymbol];
         if(p.isNil) {
             ("Advertencia: Preset '" ++ key ++ "' no existe en el banco.").warn;
-            p = self.bank[\fmBell]; // Fallback
+            p = self.bank[\fmBell]
+                ? if(self.bank.notEmpty) { self.bank.values.first } { nil }
+                ? (name: "Fallback Sine", engine: \fm, c: 1, m1: 1, m2: 1, i1: 0, i2: 0);
         };
         p;
     },
@@ -50,7 +62,7 @@ var presetsModule = (
         var preset = self.getPreset(presetKey);
         var args = List.new;
         preset.keysValuesDo { |param, val|
-            if(param != \name) {
+            if(#[\name, \engine, \algorithm].includes(param).not) {
                 args.add(param);
                 args.add(val);
             };

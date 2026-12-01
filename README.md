@@ -1,12 +1,12 @@
 # diesisRosa
 
-Sintetizador microtonal modular programado en SuperCollider. Combina afinaciones históricas y experimentales con un motor de modulación en frecuencia (FM) de tres operadores en cascada y control por MIDI y OSC.
+Sintetizador microtonal modular programado en SuperCollider. Combina afinaciones históricas y experimentales con tres motores de síntesis: modulación en frecuencia (FM) de tres operadores en cascada con Forma Normal de Barry Truax, Hard-Sync (`SyncSaw`) y modulación de fase de 6 operadores estilo Yamaha DX7 con los 32 algoritmos canónicos.
 
 ---
 
 ## Qué hace
 
-El proyecto nació para superar la restricción de los doce semitonos del teclado convencional sin perder la estabilidad del sintetizador en vivo. En lugar de un archivo único con variables globales y disparadores manuales, el código corre dividido en módulos independientes: motor de audio, tablas de cálculo de afinación, banco de timbres, gestor de polifonía y receptores de control.
+El proyecto nació para superar la restricción de los doce semitonos del teclado convencional sin perder la estabilidad del sintetizador en vivo. En lugar de un archivo único con variables globales y disparadores manuales, el código corre dividido en módulos independientes: motor de audio (con recuperación ante `Cmd+.` vía `ServerTree`), motor DX7 de 6 operadores, tablas de cálculo de afinación, banco de timbres, gestor de polifonía (con *voice stealing* y pedal sustain CC 64) y receptores de control MIDI/OSC.
 
 ### Afinaciones disponibles
 
@@ -18,19 +18,20 @@ Cada escala calcula un arreglo de 384 posiciones de frecuencia para responder a 
 - **meantone31**: Mesotónico de un cuarto de coma (Aron) organizado en 31-EDO.
 - **magic41**: Temperamento Mágico en 41 notas por ciclo usando el generador $3^{1/5}$.
 - **partch**: Sistema de 43 tonos en justa entonación de Harry Partch con frecuencia base en Sol 0 (24.5 Hz).
-- **dalessandro**: Afinación de Erv Wilson construida sobre Do 4 = 256 Hz.
+- **dalessandro**: Afinación de Erv Wilson de 42 grados estrictamente ascendentes por octava (`∅4 = 256 Hz`, `C4 = 264 Hz`, `A4 = 440 Hz`).
 - **centaur**: Escala de 12 grados de Kraig Grady en justa entonación (límite 7).
 
-### Banco de sonido FM
+### Banco de sonido
 
-Los timbres están definidos en diccionarios desacoplados según relaciones de portadora y moduladores ($C:M$):
+Los timbres están definidos en diccionarios desacoplados según su motor (`\fm`, `\sync` o `\dx7`):
 
-#### Timbres clásicos (`presets/default_presets.scd`)
-- `\fmBell`: Campana inarmónica con proporciones de Chowning ($1 : 1.414 : 3.5$) y caída exponencial de brillo.
+#### Timbres clásicos y Hard-Sync (`presets/default_presets.scd`)
+- `\fmBell`: Campana inarmónica con proporciones de Chowning ($C:M_1:M_2 = 1 : 3.5 : 1.414$) y caída exponencial de brillo.
 - `\fmBass`: Bajo sólido estilo TX81Z / LatelyBass con ataque percusivo rápido en el segundo modulador.
 - `\fmElectricPiano`: Timbre de piano electromecánico con modulador agudo transitorio emulando la barra metálica.
 - `\fmAtmospherePad`: Textura lenta con batimiento interno diseñada para acordes microtonales densos.
 - `\fmHardLead`: Espectro cortante basado en armónicos impares ($1 : 3 : 5$).
+- `\syncLead`: Lead de sincronía dura (`\syncVoice` con `SyncSaw`) y envolvente de barrido sobre el oscilador esclavo.
 
 #### Timbres de investigación acústica (`presets/truax_presets.scd`)
 Basados en las técnicas de Barry Truax (*Simon Fraser University* / *Handbook for Acoustic Ecology*):
@@ -41,20 +42,20 @@ Basados en las técnicas de Barry Truax (*Simon Fraser University* / *Handbook f
 - `\truaxWaterDroplet`: Modulación en la frontera de los 20 Hz, transitando entre pulso de gotas y tono continuo.
 
 #### Módulo y parches Yamaha DX7 (`modules/dx7.scd` y `presets/dx7_presets.scd`)
-Basado en *Chowning & Bristow (1986)* y el proyecto *DX7-Supercollider*. Integra los 32 algoritmos de modulación canónicos de 6 operadores adaptados a escalas microtonales:
-- `\dx7EPIANO`: Recreación del sonido icónico E.PIANO 1 (ROM 1A) con ataque metálico en armónico 14x.
-- `\dx7BASS1`: Bajo seco percusivo clásico del DX7.
-- `\dx7TUBBELLS`: Campanas tubulares sinfónicas con batimiento inarmónico.
-- `\dx7MARIMBA`: Percusión de mazo de madera con decaimiento rápido.
-- `\dx7BRASS1`: Sección de metales ochentera brillante.
+Basado en *Chowning & Bristow (1986)* y *DX7-Supercollider*. Implementa los 32 algoritmos canónicos de modulación de fase de 6 operadores (`\dx7Alg1`..`\dx7Alg32`) con feedback por bloque (`LocalIn`/`LocalOut`) adaptados a escalas microtonales:
+- `\dx7EPIANO`: Recreación del sonido icónico E.PIANO 1 (ROM 1A, algoritmo 5) con ataque metálico en armónico 14x.
+- `\dx7BASS1`: Bajo seco percusivo clásico del DX7 (algoritmo 1).
+- `\dx7TUBBELLS`: Campanas tubulares sinfónicas con batimiento inarmónico (algoritmo 1).
+- `\dx7MARIMBA`: Percusión de mazo de madera con decaimiento rápido (algoritmo 8).
+- `\dx7BRASS1`: Sección de metales brillante de los años 80 (algoritmo 1).
 
 ### Preservación de la fundamental (Forma Normal de Truax)
 
-Cuando un ratio $C:M$ no cumple la condición de Forma Normal ($M \ge 2C$ o $1:1$), las bandas laterales inferiores se reflejan por debajo del valor nominal del carrier, cambiando la nota que el oído percibe. `engine.scd` incorpora el algoritmo de reducción de Truax:
+Cuando un ratio $C:M$ no cumple la condición de Forma Normal ($M \ge 2C$ o $1:1$), las bandas laterales inferiores se reflejan por debajo del valor nominal del carrier, cambiando la nota que el oído percibe. `engine.scd` incorpora reducción modular $O(1)$ con tolerancia numérica para múltiplos decimales y preservación de portadora ante desafinaciones leves:
 
-$$C_{\text{normal}} = |C - M|$$
+$$f_{\text{carrier}} = \frac{f_{\text{base}} \cdot |C|}{C_{\text{normal}}}$$
 
-El gestor de voces recalcula la portadora necesaria ($f_{\text{carrier}} = \frac{f_{\text{base}} \cdot C}{C_{\text{normal}}}$) de modo que la frecuencia fundamental escuchada coincida siempre con el grado exacto de la escala microtonal activa.
+El gestor de voces recalcula la portadora necesaria de modo que la frecuencia fundamental escuchada coincida siempre con el grado exacto de la escala microtonal activa, acotada al rango seguro $[15, 18000]$ Hz.
 
 ---
 
@@ -62,17 +63,22 @@ El gestor de voces recalcula la portadora necesaria ($f_{\text{carrier}} = \frac
 
 ```text
 diesisRosa/
-├── main.scd                 # Arranque sincronizado con s.waitForBoot
+├── main.scd                    # Arranque sincronizado con s.waitForBoot
 ├── modules/
-│   ├── engine.scd           # SynthDefs (\fmVoice, \masterStage), buses y limitador
-│   ├── tunings.scd          # Fórmulas y arreglos de las 10 afinaciones
-│   ├── presets.scd          # Carga y serialización de timbres FM
-│   ├── voice_manager.scd    # Polifonía protegida contra notas colgadas
-│   └── midi_osc.scd         # Enrutamiento de mensajes MIDI (ch 1, 2, 3) y OSC
+│   ├── engine.scd              # SynthDefs (\fmVoice, \syncVoice, \masterStage), ServerTree y Forma Normal
+│   ├── dx7.scd                 # Matriz de 32 algoritmos DX7 y generación de SynthDefs de 6 operadores
+│   ├── tunings.scd             # Fórmulas y arreglos de las 10 afinaciones microtonales
+│   ├── presets.scd             # Carga, fallback y serialización de timbres
+│   ├── voice_manager.scd       # Polifonía (32 voces, voice stealing, onFree, sustain CC 64)
+│   └── midi_osc.scd            # Enrutamiento MIDI (ch 1, 2, 3) y OSC aislado del canal MIDI 0
 ├── presets/
-│   └── default_presets.scd  # Definición de parámetros tímbricos
-├── origen/                  # Script inicial de referencia
-└── AUDIT_AND_DESIGN.md      # Diagnóstico técnico de la refactorización
+│   ├── default_presets.scd     # Timbres FM clásicos y Hard-Sync
+│   ├── truax_presets.scd       # Timbres de investigación acústica (Truax)
+│   └── dx7_presets.scd         # Parches de 6 operadores Yamaha DX7
+├── tests/
+│   └── run_tests.scd           # Suite automatizada de verificación en sclang
+├── origen/                     # Script monolítico inicial de referencia
+└── AUDIT_AND_DESIGN.md         # Diagnóstico técnico de la refactorización
 ```
 
 ---
@@ -81,25 +87,31 @@ diesisRosa/
 
 1. Abrí `main.scd` en SuperCollider IDE.
 2. Ejecutá el bloque principal (`Ctrl+Enter` en Windows/Linux o `Cmd+Enter` en macOS).
-3. El servidor arrancará, compilará los sintetizadores y enlazará las entradas MIDI y OSC en el puerto `57120`.
+3. El servidor arrancará, compilará los sintetizadores (FM, Hard-Sync, Master Stage y los 32 algoritmos DX7) y enlazará las entradas MIDI (canales 1–3 y CC 64/120/123) y OSC en el puerto `57120`.
+4. Si presionás `Cmd+.` en SuperCollider, `ServerTree` reconstruye automáticamente los grupos y la etapa master (`LeakDC` + `Sanitize` + `Limiter`).
 
 ### Control en tiempo real
 
 ```supercollider
 // Cambiar el timbre activo
 ~diesisRosa.setPreset(\fmElectricPiano);
-~diesisRosa.setPreset(\fmAtmospherePad);
+~diesisRosa.setPreset(\dx7EPIANO);
+~diesisRosa.setPreset(\syncLead);
 
 // Cambiar el sistema de afinación
 ~diesisRosa.setTuning(\dalessandro);
 ~diesisRosa.setTuning(\tet31);
 ~diesisRosa.setTuning(\partch);
 
+// Modulación en vivo sobre las voces activas
+~diesisRosa.setParam(\i1, 3.5);
+
 // Ajustar el nivel general de salida
 ~diesisRosa.setMasterVolume(0.2);
 
-// Pánico suave (envía gate 0 a todas las voces activas)
+// Pánico suave (envía gate 0 a todas las voces activas) o duro (freeAll)
 ~diesisRosa.panic;
+~diesisRosa.panicHard;
 
 // Apagar el sintetizador y liberar grupos, buses y listeners
 ~diesisRosa.cleanup;
@@ -107,9 +119,17 @@ diesisRosa/
 
 ### Mensajes OSC admitidos
 
-- `/mnote [nota, velocidad]`: Dispara o libera una voz.
+- `/mnote [nota, velocidad]`: Dispara o libera una voz (en canal aislado `\osc`, admite velocidad `0..127` o gate normalizado `0..1`).
 - `/param/a/octave [entero]`: Transpone por octavas hacia arriba o hacia abajo.
 - `/param/scale [nombre]`: Cambia la afinación activa (ej. `\tet41`).
 - `/param/preset [nombre]`: Cambia el sonido activo (ej. `\fmBass`).
 - `/allnotesoff`: Pánico suave respetando la curva de release.
 - `/allsoundoff`: Pánico duro que destruye los nodos al instante.
+
+### Pruebas automatizadas
+
+Podés verificar módulos, escalas, Forma Normal, los 32 algoritmos DX7, compilación de todos los `SynthDef` y contratos de presets ejecutando desde terminal:
+
+```bash
+sclang tests/run_tests.scd
+```

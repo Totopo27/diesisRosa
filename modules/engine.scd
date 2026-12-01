@@ -1,20 +1,25 @@
 /*
-    SCMicroSynth - Module: Engine
-    Define los SynthDefs del sintetizador (\fm, \sync, \masterLimiter),
-    gestiona buses de audio privados y grupos de ejecución.
+    diesisRosa - Module: Engine
+    Define los SynthDefs del sintetizador (\fmVoice, \syncVoice, \masterStage y \dx7Alg1..32),
+    gestiona buses de audio privados, recuperación ante Cmd+. (ServerTree) y grupos de ejecución.
     Incorpora la teoría de Forma Normal (N.F.) de Barry Truax para
     preservar la frecuencia fundamental acústica ante cualquier ratio C:M.
 */
 
 var engineModule = (
     server: nil,
+    dx7: nil,
     audioBus: nil,
     synthGroup: nil,
     fxGroup: nil,
     masterSynth: nil,
+    masterVolume: 0.25,
+    treeFunc: nil,
+    onRebuild: nil,
 
-    init: { |self, srv|
+    setup: { |self, srv, dx7Mod|
         self.server = srv ? Server.default;
+        self.dx7 = dx7Mod;
         self.defineSynthDefs;
         self.server.sync; // Espera a que los SynthDefs estén compilados y añadidos al servidor
         self.setupAudioGraph;
@@ -22,36 +27,35 @@ var engineModule = (
     },
 
     /*
-        Función matemática de Forma Normal de Barry Truax:
+        Función matemática O(1) de Forma Normal de Barry Truax:
         Para un ratio C:M, verifica si el Carrier es la fundamental percibida (M >= 2C o 1:1).
-        Si no está en Forma Normal, aplica reducciones sucesivas: C = |C - M| hasta alcanzarla.
+        Usa reducción modular simétrica y tolerancia numérica para evitar explosiones
+        de coma flotante o desviaciones por desafinación leve.
         Retorna [normalC, normalM].
     */
     toNormalForm: { |self, c = 1, m = 1|
         var curC = c.abs.max(0.001);
         var curM = m.abs.max(0.001);
-        var iterations = 0;
-
-        // Caso base 1:1 o M >= 2C
-        while {
-            (curC != curM) and: { curM < (2 * curC) } and: { iterations < 20 }
-        } {
-            curC = (curC - curM).abs;
-            iterations = iterations + 1;
-        };
-
-        [curC, curM];
+        var eps = 1e-6 * curC.max(curM);
+        var rem = curC % curM;
+        var folded = if(rem > (curM * 0.5)) { curM - rem } { rem };
+        var normalC = case
+            { folded <= eps } { curM }          // Múltiplo exacto: fundamental = M
+            { folded < (0.05 * curC) } { curC } // Desafinación leve / batimiento: preservar portadora
+            { folded };
+        [normalC, curM];
     },
 
     /*
         Calcula la frecuencia del carrier necesaria para que la nota fundamental
         escuchada coincida exactamente con la afinación microtonal requerida (f).
-        Fórmula de Truax: fCarrier = (fFundamental * C) / NormalFormC
+        Fórmula de Truax: fCarrier = (fFundamental * |C|) / NormalFormC
     */
     calcCarrierFreq: { |self, fFundamental = 220.0, c = 1, m = 1|
-        var nf = self.toNormalForm(c, m);
-        var normalC = nf[0];
-        (fFundamental * c) / normalC;
+        var absC = c.abs.max(0.001);
+        var nf = self.toNormalForm(absC, m);
+        var normalC = nf[0].max(0.001);
+        ((fFundamental.abs * absC) / normalC).clip(15.0, 18000.0);
     },
 
     defineSynthDefs: { |self|
@@ -61,17 +65,17 @@ var engineModule = (
             f = 220, det = 1,
 
             // Ratios de frecuencia (Carrier, Mod1, Mod2)
-            c = 1, m1 = 1, i_m2 = 1,
+            c = 1, m1 = 1, m2 = 1,
 
             // Índices de modulación
-            i1 = 0,   // Mod1 -> Carrier
-            i_i2 = 0, // Mod2 -> Mod1
+            i1 = 0, // Mod1 -> Carrier
+            i2 = 0, // Mod2 -> Mod1
 
             // Vibrato
             fVib = 5, aVib = 0, tVib = 0,
 
             // Envolvente Mod2 (ADSR)
-            i_m2At = 0, i_m2De = 0, i_m2Su = 1, i_m2Re = 0, i_m2Curv = 0, i_m2Offset = 0,
+            m2At = 0, m2De = 0, m2Su = 1, m2Re = 0, m2Curv = 0, m2Offset = 0,
 
             // Envolvente Mod1 (ADSR)
             m1At = 0, m1De = 0, m1Su = 1, m1Re = 0, m1Curv = 0, m1Offset = 0,
@@ -79,14 +83,16 @@ var engineModule = (
             // Envolvente Carrier (DADSR)
             cDt = 0, cAt = 0.01, cDe = 0.3, cSu = 0.5, cRe = 1.0, cCurv = -2;
 
-            var safeC, m2Env, m1Env, cEnv, vib, cFrec, m1Ratio, m2Ratio, m1Amp, m2Amp, m1Frec, m2Sig, sig;
+            var maxFreq, safeC, m2Env, m1Env, cEnv, vib, cFrec, m1Ratio, m2Ratio;
+            var m1Frec, m2Frec, m1Amp, m2Amp, m2Sig, sig;
 
+            maxFreq = SampleRate.ir * 0.45;
             // Salvaguarda matemática contra división por cero
             safeC = c.abs.max(0.001);
 
             // Envolventes
             m2Env = EnvGen.kr(
-                Env.adsr(i_m2At, i_m2De, i_m2Su, i_m2Re, curve: i_m2Curv, bias: i_m2Offset),
+                Env.adsr(m2At, m2De, m2Su, m2Re, 1.0, curve: m2Curv, bias: m2Offset),
                 gate
             );
 
@@ -103,19 +109,21 @@ var engineModule = (
 
             // Vibrato
             vib = LFTri.kr(fVib, mul: Line.kr(0, aVib, tVib.max(0.001)));
-            cFrec = (f + (vib * det)).max(10.0);
+            cFrec = (f + (vib * det)).clip(10.0, maxFreq);
 
-            // Ratios
+            // Ratios y frecuencias acotadas bajo Nyquist
             m1Ratio = m1 / safeC;
-            m2Ratio = i_m2 / safeC;
+            m2Ratio = m2 / safeC;
 
-            // Amplitudes de modulación
-            m1Amp = f * i1;
-            m2Amp = (cFrec * m1Ratio) * i_i2;
+            m1Frec = (cFrec * m1Ratio).clip(0.5, maxFreq);
+            m2Frec = (cFrec * m2Ratio).clip(0.5, maxFreq);
+
+            // Desviación FM clásica de Chowning: Δf = I * f_mod
+            m1Amp = m1Frec * i1;
+            m2Amp = m2Frec * i2;
 
             // Síntesis FM en cascada: Mod2 -> Mod1 -> Carrier
-            m1Frec = cFrec * m1Ratio;
-            m2Sig = SinOsc.ar(m1Frec * m2Ratio) * m2Amp * m2Env;
+            m2Sig = SinOsc.ar(m2Frec) * m2Amp * m2Env;
 
             sig = SinOsc.ar(
                 cFrec + (
@@ -136,52 +144,80 @@ var engineModule = (
             swAt = 0.01, swDe = 0.5, swSu = 0, swRe = 1, swCurv = -4,
             cDt = 0, cAt = 0.01, cDe = 0.3, cSu = 0.5, cRe = 1, cCurv = -2;
 
-            var sweepEnv, cEnv, vib, masterFreq, slaveFreq, sig;
+            var maxFreq, sweepEnv, cEnv, vib, masterFreq, slaveFreq, sig;
 
+            maxFreq = SampleRate.ir * 0.45;
             sweepEnv = EnvGen.kr(Env.adsr(swAt, swDe, swSu, swRe, curve: swCurv), gate);
             cEnv = EnvGen.kr(Env.dadsr(cDt, cAt, cDe, cSu, cRe, curve: cCurv), gate, doneAction: 2);
 
             vib = LFTri.kr(fVib, mul: Line.kr(0, aVib, tVib.max(0.001)));
-            masterFreq = ((f + (vib * det)) * c).max(10.0);
-            slaveFreq = (masterFreq * slaveRatio) + (sweepEnv * sweepAmt);
+            masterFreq = ((f + (vib * det)) * c).clip(10.0, maxFreq);
+            slaveFreq = ((masterFreq * slaveRatio) + (sweepEnv * sweepAmt)).clip(10.0, maxFreq);
 
-            sig = SyncSaw.ar(masterFreq, slaveFreq.max(10.0)) * cEnv;
+            sig = SyncSaw.ar(masterFreq, slaveFreq) * cEnv;
 
             Out.ar(out, (sig * amp) ! 2);
         }).add;
 
-        // 3. Master Limiter & Output Stage (Previene clipping analógico/digital)
+        // 3. Master Limiter & Output Stage (Previene DC, NaNs y clipping digital)
         SynthDef(\masterStage, {
-            arg inBus = 0, outBus = 0, masterVol = 0.2;
-            var inSig, limitedSig;
+            arg inBus = 0, outBus = 0, masterVol = 0.25;
+            var inSig, cleanSig, limitedSig;
 
             inSig = In.ar(inBus, 2);
-            limitedSig = Limiter.ar(inSig * masterVol, level: 0.95, dur: 0.01);
-            ReplaceOut.ar(outBus, limitedSig);
+            cleanSig = LeakDC.ar(Sanitize.ar(inSig));
+            limitedSig = Limiter.ar(cleanSig * masterVol, level: 0.95, dur: 0.01);
+            Out.ar(outBus, limitedSig);
         }).add;
+
+        // 4. SynthDefs DX7 de 6 operadores (32 algoritmos)
+        if(self.dx7.notNil) {
+            self.dx7.defineSynthDefs;
+        };
     },
 
-    setupAudioGraph: { |self|
-        if(self.server.serverRunning) {
-            self.audioBus = Bus.audio(self.server, 2);
+    buildNodes: { |self|
+        if(self.server.notNil and: { self.server.serverRunning } and: { self.audioBus.notNil }) {
             self.synthGroup = Group.new(self.server, \addToHead);
             self.fxGroup = Group.after(self.synthGroup);
 
             self.masterSynth = Synth.tail(self.fxGroup, \masterStage, [
                 \inBus, self.audioBus,
                 \outBus, 0,
-                \masterVol, 0.2
+                \masterVol, self.masterVolume
             ]);
         };
     },
 
+    setupAudioGraph: { |self|
+        if(self.server.notNil and: { self.server.serverRunning }) {
+            var rebuildHook = {
+                self.buildNodes;
+                if(self[\onRebuild].notNil) {
+                    self[\onRebuild].value;
+                };
+            };
+            self.cleanup;
+            self.audioBus = Bus.audio(self.server, 2);
+            self[\treeFunc] = rebuildHook;
+            ServerTree.add(rebuildHook, self.server);
+            self.buildNodes;
+        };
+    },
+
     setMasterVolume: { |self, vol|
+        self.masterVolume = vol.clip(0.0, 1.0);
         if(self.masterSynth.notNil) {
-            self.masterSynth.set(\masterVol, vol.clip(0.0, 1.0));
+            self.masterSynth.set(\masterVol, self.masterVolume);
         };
     },
 
     cleanup: { |self|
+        var func = self[\treeFunc];
+        if(func.notNil and: { self.server.notNil }) {
+            ServerTree.remove(func, self.server);
+            self[\treeFunc] = nil;
+        };
         if(self.masterSynth.notNil) {
             self.masterSynth.free;
             self.masterSynth = nil;
