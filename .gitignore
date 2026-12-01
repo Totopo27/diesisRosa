@@ -16,3 +16,6 @@
 Thumbs.db
 .vscode/
 .idea/
+
+# Bancos de presets personales locales
+presets/user_presets.scd

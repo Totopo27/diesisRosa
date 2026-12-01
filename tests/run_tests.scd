@@ -205,6 +205,22 @@ try {
             assert.value(ctrlNames.includes(paramName), "Preset " ++ presetKey ++ " param '" ++ paramName ++ "' accepted by " ++ targetDef);
         };
     };
+
+    {
+        var userPresets = (rootDir +/+ "modules/presets.scd").load;
+        var fmCtrlNames = SynthDescLib.global[\fmVoice].controls.collect({ |c| c.name.asSymbol }).asSet;
+        var exampleKeys = #[\miBajoSub, \miLeadMicrotonal, \miPadGalactico];
+
+        userPresets.setup(rootDir +/+ "presets/user_presets.example.scd");
+        assert.value(userPresets.listPresets == exampleKeys, "user_presets.example.scd loads all 3 example presets");
+        exampleKeys.do { |presetKey|
+            var args = userPresets.asArgsArray(presetKey);
+            (0, 2 .. (args.size - 2)).do { |idx|
+                var paramName = args[idx].asSymbol;
+                assert.value(fmCtrlNames.includes(paramName), "Example preset " ++ presetKey ++ " param '" ++ paramName ++ "' accepted by fmVoice");
+            };
+        };
+    }.value;
     "[PASS] 5. Compilación SynthDefs y contratos de presets".postln;
 
     // -----------------------------------------------------------------

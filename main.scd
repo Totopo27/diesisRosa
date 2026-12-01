@@ -45,6 +45,10 @@ s.waitForBoot({
     if(File.exists(baseDir +/+ "presets/dx7_presets.scd")) {
         ~diesisRosa.presets.loadBankFromFile(baseDir +/+ "presets/dx7_presets.scd");
     };
+    // Carga opcional de presets personales del usuario
+    if(File.exists(baseDir +/+ "presets/user_presets.scd")) {
+        ~diesisRosa.presets.loadBankFromFile(baseDir +/+ "presets/user_presets.scd");
+    };
 
     // Módulo DX7 (32 Algoritmos y SynthDefs de 6 operadores)
     ~diesisRosa.dx7 = (baseDir +/+ "modules/dx7.scd").load;
