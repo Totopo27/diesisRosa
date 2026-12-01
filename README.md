@@ -59,36 +59,90 @@ El gestor de voces recalcula la portadora necesaria de modo que la frecuencia fu
 
 ---
 
+## Arquitectura
+
+```mermaid
+flowchart TD
+    subgraph Control ["Entradas de Control"]
+        MIDI["MIDI In (Ch 1, 2, 3 y CC 64, 120, 123)"]
+        OSC["OSC In (/mnote, /param, /allnotesoff)"]
+    end
+
+    subgraph MidiOsc ["modules/midi_osc.scd"]
+        Router["Router MIDI/OSC (Offsets +0, +128, +256 | Canal \\osc aislado)"]
+    end
+
+    subgraph VoiceMgr ["modules/voice_manager.scd"]
+        VM["Voice Manager (32 voces, Voice Stealing, onFree, Sustain CC 64)"]
+    end
+
+    subgraph Catalogs ["Catálogos y Bancos"]
+        Tun["modules/tunings.scd (10 escalas de 384 Hz)"]
+        Pre["modules/presets.scd (default, truax, dx7 y user_presets.scd)"]
+        DX7["modules/dx7.scd (32 algoritmos DX7 de 6 operadores)"]
+    end
+
+    subgraph Engine ["modules/engine.scd"]
+        TruaxMath["Forma Normal O(1) de Barry Truax"]
+        SynthGrp["Synth Group (\\fmVoice, \\syncVoice, \\dx7Alg1..32)"]
+        PrivBus["Bus Estéreo Privado"]
+        MasterGrp["FX Group: \\masterStage (Sanitize + LeakDC + Limiter)"]
+        Tree["ServerTree (Recuperación ante Cmd+.)"]
+        AudioOut["Salida Audio Out.ar(0)"]
+    end
+
+    MIDI --> Router
+    OSC --> Router
+    Router --> VM
+    VM --> Tun
+    VM --> Pre
+    Pre --> DX7
+    VM --> TruaxMath
+    TruaxMath --> SynthGrp
+    DX7 --> SynthGrp
+    SynthGrp --> PrivBus
+    PrivBus --> MasterGrp
+    MasterGrp --> AudioOut
+    Tree -.-> SynthGrp
+    Tree -.-> MasterGrp
+```
+
 ## Estructura
 
 ```text
 diesisRosa/
-├── main.scd                    # Arranque sincronizado con s.waitForBoot
+├── main.scd                        # Arranque sincronizado con s.waitForBoot
+├── docs/
+│   └── GUIDES.md                   # Guía de presets, afinaciones y referencia DSP
 ├── modules/
-│   ├── engine.scd              # SynthDefs (\fmVoice, \syncVoice, \masterStage), ServerTree y Forma Normal
-│   ├── dx7.scd                 # Matriz de 32 algoritmos DX7 y generación de SynthDefs de 6 operadores
-│   ├── tunings.scd             # Fórmulas y arreglos de las 10 afinaciones microtonales
-│   ├── presets.scd             # Carga, fallback y serialización de timbres
-│   ├── voice_manager.scd       # Polifonía (32 voces, voice stealing, onFree, sustain CC 64)
-│   └── midi_osc.scd            # Enrutamiento MIDI (ch 1, 2, 3) y OSC aislado del canal MIDI 0
+│   ├── engine.scd                  # SynthDefs (\fmVoice, \syncVoice, \masterStage), ServerTree y Forma Normal
+│   ├── dx7.scd                     # Matriz de 32 algoritmos DX7 y SynthDefs de 6 operadores
+│   ├── tunings.scd                 # Fórmulas y arreglos de las 10 afinaciones microtonales
+│   ├── presets.scd                 # Carga, fallback y serialización de timbres
+│   ├── voice_manager.scd           # Polifonía (32 voces, voice stealing, onFree, sustain CC 64)
+│   └── midi_osc.scd                # Enrutamiento MIDI (ch 1, 2, 3) y OSC aislado del canal MIDI 0
 ├── presets/
-│   ├── default_presets.scd     # Timbres FM clásicos y Hard-Sync
-│   ├── truax_presets.scd       # Timbres de investigación acústica (Truax)
-│   └── dx7_presets.scd         # Parches de 6 operadores Yamaha DX7
+│   ├── default_presets.scd         # Timbres FM clásicos y Hard-Sync
+│   ├── truax_presets.scd           # Timbres de investigación acústica (Truax)
+│   ├── dx7_presets.scd             # Parches de 6 operadores Yamaha DX7
+│   ├── user_presets.example.scd    # Plantilla comentada para el banco personal del usuario
+│   └── user_presets.scd            # (Opcional, ignorado en Git) Banco personal auto-cargable
 ├── tests/
-│   └── run_tests.scd           # Suite automatizada de verificación en sclang
-├── origen/                     # Script monolítico inicial de referencia
-└── AUDIT_AND_DESIGN.md         # Diagnóstico técnico de la refactorización
+│   └── run_tests.scd               # Suite automatizada de verificación en sclang
+├── origen/                         # Script monolítico inicial de referencia
+└── AUDIT_AND_DESIGN.md             # Diagnóstico técnico de la refactorización
 ```
+
+Para crear tus propios timbres, añadir nuevas afinaciones o consultar las ecuaciones del motor DSP, revisa la [Guía de presets, afinaciones y DSP](docs/GUIDES.md).
 
 ---
 
 ## Cómo usarlo
 
-1. Abrí `main.scd` en SuperCollider IDE.
-2. Ejecutá el bloque principal (`Ctrl+Enter` en Windows/Linux o `Cmd+Enter` en macOS).
+1. Abre `main.scd` en SuperCollider IDE.
+2. Ejecuta el bloque principal (`Ctrl+Enter` en Windows/Linux o `Cmd+Enter` en macOS).
 3. El servidor arrancará, compilará los sintetizadores (FM, Hard-Sync, Master Stage y los 32 algoritmos DX7) y enlazará las entradas MIDI (canales 1–3 y CC 64/120/123) y OSC en el puerto `57120`.
-4. Si presionás `Cmd+.` en SuperCollider, `ServerTree` reconstruye automáticamente los grupos y la etapa master (`LeakDC` + `Sanitize` + `Limiter`).
+4. Si presionas `Cmd+.` en SuperCollider, `ServerTree` reconstruye automáticamente los grupos y la etapa master (`LeakDC` + `Sanitize` + `Limiter`).
 
 ### Control en tiempo real
 
@@ -128,7 +182,7 @@ diesisRosa/
 
 ### Pruebas automatizadas
 
-Podés verificar módulos, escalas, Forma Normal, los 32 algoritmos DX7, compilación de todos los `SynthDef` y contratos de presets ejecutando desde terminal:
+Puedes verificar módulos, escalas, Forma Normal, los 32 algoritmos DX7, compilación de todos los `SynthDef` y contratos de presets ejecutando desde terminal:
 
 ```bash
 sclang tests/run_tests.scd
