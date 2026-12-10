@@ -5,6 +5,7 @@
 *.flac
 *.mp3
 *.ogg
+!docs/media/tet12-tet31.wav
 
 # Archivos de grabación temporal o buffers
 *.screcord

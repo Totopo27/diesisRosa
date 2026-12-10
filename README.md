@@ -1,6 +1,29 @@
 # diesisRosa
 
-Sintetizador microtonal modular programado en SuperCollider. Combina afinaciones históricas y experimentales con tres motores de síntesis: modulación en frecuencia (FM) de tres operadores en cascada con Forma Normal de Barry Truax, Hard-Sync (`SyncSaw`) y modulación de fase de 6 operadores estilo Yamaha DX7 con los 32 algoritmos canónicos.
+[![Entorno: SuperCollider](https://img.shields.io/badge/Entorno-SuperCollider-6A1B9A.svg)](main.scd)
+[![Síntesis: FM, Sync y DX7](https://img.shields.io/badge/S%C3%ADntesis-FM_%2F_Sync_%2F_DX7-00897B.svg)](#banco-de-sonido)
+[![Control: MIDI y OSC](https://img.shields.io/badge/Control-MIDI_%2F_OSC-0288D1.svg)](#control-en-tiempo-real)
+[![Demo: Escuchar](https://img.shields.io/badge/Demo-Escuchar-E65100.svg)](#una-octava-31-pasos)
+
+diesisRosa es un sintetizador microtonal modular desarrollado en SuperCollider por [@Totopo27](https://github.com/Totopo27) y [@byrgould](https://github.com/byrgould). Permite tocar afinaciones históricas y experimentales con tres motores de sonido: FM de tres operadores, Hard-Sync y síntesis de seis operadores al estilo del Yamaha DX7.
+
+**[Ver la interpretación desde el iPad ↗](https://drive.google.com/file/d/1O6NZUR5rrr3y1gzXmUSFbQm8aT2RF4Wt/view)** · **[Escuchar la comparación de afinaciones (WAV)](docs/media/tet12-tet31.wav?raw=true)**
+
+### En vivo con Teclados Wilson
+
+En el vídeo, el iPad es la superficie que se toca; diesisRosa es el instrumento que suena. Los teclados hexagonales se desarrollaron en colaboración con [@byrgould](https://github.com/byrgould) y corren en el navegador. El proyecto incluye un puente OSC para enviar las notas a SuperCollider en la computadora.
+
+**Teclados Wilson:** [repositorio original de @byrgould](https://github.com/byrgould/Teclados-Wilson) · [fork de @Totopo27](https://github.com/Totopo27/Teclados-Wilson).
+
+### Una octava, 31 pasos
+
+[![Forma de onda de la grabación estéreo en SuperCollider: dos frases de cuatro notas con el preset fmBell, primero en tet12 y después en tet31.](docs/media/una-octava.png)](docs/media/tet12-tet31.wav?raw=true)
+
+Las dos frases parten de **La = 440 Hz** y tienen el mismo ritmo, velocidad y timbre de campana. Escucha la **tercera nota**: en la primera frase sube un semitono (466,16 Hz); en la segunda sube un paso de 31 divisiones por octava (449,95 Hz). La cuarta nota vuelve a La. Esta grabación viene directamente de SuperCollider; no es el audio del vídeo.
+
+### Del instrumento al patch de Max
+
+El [caso FM de diesisRosa en Harmos](https://github.com/Totopo27/harmos#diesisrosa-de-supercollider-a-max) sigue la afinación `tet31` desde el código de SuperCollider hasta un patch polifónico abierto en Max. Es una adaptación del caso FM, no un port completo del sintetizador.
 
 ---
 
